@@ -148,6 +148,12 @@ struct GuardSettings: Equatable, Sendable {
     var resumeHeadroomGB: Double = 6
     var recoverySeconds: Double = 30
     var allowAgentFallback = true
+
+    func normalized() -> GuardSettings {
+        var normalized = self
+        normalized.resumeHeadroomGB = max(resumeHeadroomGB, criticalHeadroomGB + 1)
+        return normalized
+    }
 }
 
 enum GuardDecision: Equatable, Sendable {

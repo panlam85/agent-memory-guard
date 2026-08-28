@@ -19,8 +19,27 @@ enum ProcessClassifier {
         return nil
     }
 
-    static func categoriesByPID(records: [ProcessRecord]) -> [Int32: AppCategory] {
-        let recordsByPID = Dictionary(uniqueKeysWithValues: records.map { ($0.pid, $0) })
+    static func categoriesByPID(
+        records: [ProcessRecord],
+        ancestorLookup: ((Int32) -> ProcessRecord?)? = nil
+    ) -> [Int32: AppCategory] {
+        var recordsByPID = Dictionary(uniqueKeysWithValues: records.map { ($0.pid, $0) })
+
+        if let ancestorLookup {
+            var pending = records.map(\.parentPID)
+            var attempted = Set<Int32>()
+            while let pid = pending.popLast() {
+                guard pid > 1, attempted.insert(pid).inserted else { continue }
+                if let known = recordsByPID[pid] {
+                    pending.append(known.parentPID)
+                    continue
+                }
+                guard let ancestor = ancestorLookup(pid) else { continue }
+                recordsByPID[pid] = ancestor
+                pending.append(ancestor.parentPID)
+            }
+        }
+
         var result: [Int32: AppCategory] = [:]
 
         for record in records {

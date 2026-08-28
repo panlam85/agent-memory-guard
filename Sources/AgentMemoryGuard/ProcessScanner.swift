@@ -8,7 +8,9 @@ struct ProcessScanner: Sendable {
         let records = processRecords()
         let recordsByPID = Dictionary(uniqueKeysWithValues: records.map { ($0.pid, $0) })
         let childrenByParent = Dictionary(grouping: records, by: \.parentPID)
-        let categoryByPID = ProcessClassifier.categoriesByPID(records: records)
+        let categoryByPID = ProcessClassifier.categoriesByPID(records: records) { pid in
+            ancestryRecord(pid: pid)
+        }
 
         let groupTotals = Dictionary(grouping: records.compactMap { record -> (AppCategory, ProcessRecord)? in
             guard let category = categoryByPID[record.pid] else { return nil }
@@ -95,12 +97,14 @@ struct ProcessScanner: Sendable {
         guard byteCount > 0 else { return [] }
 
         let count = min(Int(byteCount) / MemoryLayout<pid_t>.stride, pids.count)
-        return pids.prefix(count).compactMap(processRecord)
+        return pids.prefix(count).compactMap { processRecord(pid: $0) }
     }
 
-    private func processRecord(pid: pid_t) -> ProcessRecord? {
+    private func processRecord(pid: pid_t, requireCurrentUser: Bool = true) -> ProcessRecord? {
         guard pid > 1, pid != getpid(), let info = bsdInfo(pid: pid) else { return nil }
-        guard info.pbi_uid == currentUserID else { return nil }
+        if requireCurrentUser {
+            guard info.pbi_uid == currentUserID else { return nil }
+        }
 
         let name = processName(info: info, pid: pid)
         let needsPath = needsExecutablePath(name: name)
@@ -153,6 +157,37 @@ struct ProcessScanner: Sendable {
             )
         }
         return copied == MemoryLayout<proc_bsdinfo>.size ? info : nil
+    }
+
+    private func ancestryRecord(pid: pid_t) -> ProcessRecord? {
+        if let record = processRecord(pid: pid, requireCurrentUser: false) {
+            return record
+        }
+
+        guard let parentPID = processTableParentPID(pid: pid) else { return nil }
+        return ProcessRecord(
+            pid: pid,
+            parentPID: parentPID,
+            processGroupID: pid,
+            userID: 0,
+            status: 0,
+            startTime: 0,
+            name: "Process \(pid)",
+            executablePath: "",
+            arguments: [],
+            footprintBytes: 0
+        )
+    }
+
+    private func processTableParentPID(pid: pid_t) -> Int32? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            sysctl(&mib, UInt32(mib.count), pointer, &size, nil, 0)
+        }
+        guard result == 0, size == MemoryLayout<kinfo_proc>.size else { return nil }
+        return Int32(info.kp_eproc.e_ppid)
     }
 
     private func processName(info: proc_bsdinfo, pid: pid_t) -> String {

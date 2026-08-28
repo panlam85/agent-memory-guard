@@ -375,7 +375,7 @@ struct DashboardView: View {
     private func binding<Value>(_ keyPath: WritableKeyPath<GuardSettings, Value>) -> Binding<Value> {
         Binding(
             get: { monitor.settings[keyPath: keyPath] },
-            set: { monitor.settings[keyPath: keyPath] = $0 }
+            set: { monitor.updateSetting(keyPath, to: $0) }
         )
     }
 

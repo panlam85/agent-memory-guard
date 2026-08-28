@@ -26,9 +26,8 @@ final class MemoryGuardMonitor: ObservableObject {
         }
     }
 
-    @Published var settings: GuardSettings {
+    @Published private(set) var settings: GuardSettings {
         didSet {
-            settings.resumeHeadroomGB = max(settings.resumeHeadroomGB, settings.criticalHeadroomGB + 1)
             persistSettings()
         }
     }
@@ -87,7 +86,7 @@ final class MemoryGuardMonitor: ObservableObject {
                 ? defaults.double(forKey: DefaultsKey.recoverySeconds) : 30,
             allowAgentFallback: defaults.object(forKey: DefaultsKey.allowAgentFallback) != nil
                 ? defaults.bool(forKey: DefaultsKey.allowAgentFallback) : true
-        )
+        ).normalized()
         self.events = stateStore.loadEvents()
         self.launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
 
@@ -129,6 +128,12 @@ final class MemoryGuardMonitor: ObservableObject {
             launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
             statusMessage = "Launch-at-login change failed: \(error.localizedDescription)"
         }
+    }
+
+    func updateSetting<Value>(_ keyPath: WritableKeyPath<GuardSettings, Value>, to value: Value) {
+        var updated = settings
+        updated[keyPath: keyPath] = value
+        settings = updated.normalized()
     }
 
     func manualPause(_ workload: AgentWorkload) {

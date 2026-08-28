@@ -32,6 +32,38 @@ final class ProcessClassifierTests: XCTestCase {
         XCTAssertEqual(categories[103], .terminal)
     }
 
+    func testFindsTerminalAcrossRootOwnedLoginShimOmittedFromUserProcessList() {
+        let terminal = record(
+            pid: 100,
+            parentPID: 1,
+            name: "Terminal",
+            path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
+        )
+        let login = record(
+            pid: 101,
+            parentPID: 100,
+            userID: 0,
+            name: "login",
+            path: "/usr/bin/login"
+        )
+        let shell = record(pid: 102, parentPID: 101, name: "zsh", path: "/bin/zsh")
+        let codex = record(
+            pid: 103,
+            parentPID: 102,
+            name: "codex",
+            path: "/usr/local/bin/codex",
+            arguments: ["/usr/local/bin/codex", "resume"]
+        )
+        let sibling = record(pid: 104, parentPID: 102, name: "node", path: "/usr/local/bin/node")
+
+        let categories = ProcessClassifier.categoriesByPID(
+            records: [terminal, shell, codex, sibling],
+            ancestorLookup: { $0 == login.pid ? login : nil }
+        )
+
+        XCTAssertEqual(categories[103], .terminal)
+    }
+
     func testRecognizesOnlyRealTypeScriptCompilerTokens() {
         let compiler = record(
             name: "node",
@@ -67,6 +99,7 @@ final class ProcessClassifierTests: XCTestCase {
     private func record(
         pid: Int32 = 42,
         parentPID: Int32 = 1,
+        userID: UInt32 = 501,
         name: String,
         path: String,
         arguments: [String] = []
@@ -75,7 +108,7 @@ final class ProcessClassifierTests: XCTestCase {
             pid: pid,
             parentPID: parentPID,
             processGroupID: pid,
-            userID: 501,
+            userID: userID,
             status: 2,
             startTime: 1_000,
             name: name,
